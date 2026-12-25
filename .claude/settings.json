@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(terraform fmt *)",
+      "PowerShell(terraform fmt *)",
+      "Bash(terraform validate *)",
+      "PowerShell(terraform validate *)",
+      "Bash(helm template *)",
+      "PowerShell(helm template *)",
+      "Bash(helm lint *)",
+      "PowerShell(helm lint *)",
+      "Bash(git status *)",
+      "PowerShell(git status *)",
+      "Bash(git diff *)",
+      "PowerShell(git diff *)",
+      "Bash(git log *)",
+      "PowerShell(git log *)",
+      "Bash(kubectl get *)",
+      "PowerShell(kubectl get *)",
+      "Bash(kubectl describe *)",
+      "PowerShell(kubectl describe *)",
+      "Bash(kubectl logs *)",
+      "PowerShell(kubectl logs *)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "PowerShell(git push *)",
+      "Bash(terraform plan *)",
+      "PowerShell(terraform plan *)",
+      "Bash(aws *)",
+      "PowerShell(aws *)"
+    ],
+    "deny": [
+      "Bash(terraform apply *)",
+      "PowerShell(terraform apply *)",
+      "Bash(terraform destroy *)",
+      "PowerShell(terraform destroy *)",
+      "Bash(kubectl apply *)",
+      "PowerShell(kubectl apply *)",
+      "Bash(kubectl delete *)",
+      "PowerShell(kubectl delete *)",
+      "Bash(kubectl edit *)",
+      "PowerShell(kubectl edit *)",
+      "Bash(kubectl patch *)",
+      "PowerShell(kubectl patch *)",
+      "Bash(kubectl get secret *)",
+      "PowerShell(kubectl get secret *)",
+      "Bash(kubectl get secrets *)",
+      "PowerShell(kubectl get secrets *)",
+      "Bash(helm install *)",
+      "PowerShell(helm install *)",
+      "Bash(helm upgrade *)",
+      "PowerShell(helm upgrade *)",
+      "Bash(helm uninstall *)",
+      "PowerShell(helm uninstall *)",
+      "Bash(git push --force *)",
+      "PowerShell(git push --force *)",
+      "Read(./**/*.tfstate)",
+      "Read(./**/*.tfstate.*)",
+      "Read(./**/terraform.tfvars)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(~/.aws/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.kube/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.mjs"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+backend.hcl
+terraform.tfvars
+.env
+node_modules/
+__pycache__/
+.venv/
+.pytest_cache/
+.idea/
+.vscode/
+
+# Personal Claude settings
+.claude/settings.local.json
+CLAUDE.local.md
