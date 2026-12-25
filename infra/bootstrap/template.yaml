@@ -1,0 +1,298 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  One-time setup: lets this GitHub repository's pipeline log in to AWS and gives
+  Terraform a place for its state. Deployed by scripts/bootstrap.sh. Everything
+  else is created by the pipeline.
+
+Parameters:
+  Name:
+    Type: String
+    Default: nauka
+    AllowedPattern: "^[a-z][a-z0-9-]{2,20}$"
+  GitHubOwner:
+    Type: String
+  GitHubRepo:
+    Type: String
+  # IDs never change or get reused, unlike names. Repositories created after
+  # 15 July 2026 carry both in the OIDC subject.
+  GitHubOwnerId:
+    Type: String
+    AllowedPattern: "^[0-9]+$"
+  GitHubRepoId:
+    Type: String
+    AllowedPattern: "^[0-9]+$"
+  CreateOidcProvider:
+    Description: Set to false if this account already trusts token.actions.githubusercontent.com.
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+
+Conditions:
+  CreateOidcProvider: !Equals [!Ref CreateOidcProvider, "true"]
+
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_18
+            comment: Access logs would need another bucket and nobody would read them.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${Name}-tfstate-${AWS::AccountId}"
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: old-state-versions
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 90 }
+          - Id: saved-plans
+            Status: Enabled
+            Prefix: plans/
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+
+  StateBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StateBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt StateBucket.Arn, !Sub "${StateBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    # Every CI role depends on this, so deleting the stack must not remove it.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # Pull requests. A pull request can run any code, so this role reads Terraform
+  # state and nothing else. State holds no secrets.
+  PlanRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Name}-seed-plan"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:repository_id": !Ref GitHubRepoId
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:pull_request"
+      Policies:
+        - PolicyName: read-state
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt StateBucket.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "${StateBucket.Arn}/access/terraform.tfstate"
+                  - !Sub "${StateBucket.Arn}/foundation/terraform.tfstate"
+
+  # Code already on main: compares Git with what really exists, and saves plans.
+  ReadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Name}-seed-read"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:repository_id": !Ref GitHubRepoId
+                "token.actions.githubusercontent.com:ref": refs/heads/main
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: read-config-and-save-plans
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt StateBucket.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "${StateBucket.Arn}/access/terraform.tfstate"
+                  - !Sub "${StateBucket.Arn}/foundation/terraform.tfstate"
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${StateBucket.Arn}/plans/*"
+              - Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:GetPolicy
+                  - iam:GetPolicyVersion
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Name}-ci-*"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Name}-ci-*"
+              - Effect: Allow
+                Action: iam:GetOpenIDConnectProvider
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/gitlab.com"
+              - Effect: Allow
+                Action:
+                  - ecr:DescribeRepositories
+                  - ecr:GetLifecyclePolicy
+                  - ecr:ListTagsForResource
+                Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${Name}/*"
+              - Effect: Allow
+                Action:
+                  - dynamodb:DescribeContinuousBackups
+                  - dynamodb:DescribeTable
+                  - dynamodb:DescribeTimeToLive
+                  - dynamodb:ListTagsOfResource
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Name}-*"
+              - Effect: Allow
+                Action: [sqs:GetQueueAttributes, sqs:GetQueueUrl, sqs:ListQueueTags]
+                Resource: !Sub "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${Name}-*"
+              # GetBucket* reads bucket settings, never the objects inside.
+              - Effect: Allow
+                Action:
+                  - s3:GetAccelerateConfiguration
+                  - s3:GetBucket*
+                  - s3:GetEncryptionConfiguration
+                  - s3:GetLifecycleConfiguration
+                  - s3:GetReplicationConfiguration
+                  - s3:ListBucket
+                  - s3:ListTagsForResource
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${Name}-telemetry-${AWS::AccountId}"
+              # Terraform reads the parameter to check it still exists, and that also
+              # returns the password. So name this one, never a wildcard.
+              - Effect: Allow
+                Action: [ssm:GetParameter, ssm:ListTagsForResource]
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Name}/grafana/admin-password"
+              # This action cannot be limited to one parameter. It returns no values.
+              - Effect: Allow
+                Action: ssm:DescribeParameters
+                Resource: "*"
+              - Effect: Allow
+                Action: [budgets:ViewBudget, budgets:ListTagsForResource]
+                Resource: !Sub "arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/${Name}-*"
+              # Pool IDs are random, so the name cannot be used here. No user data.
+              - Effect: Allow
+                Action:
+                  - cognito-idp:DescribeUserPool
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:GetUserPoolMfaConfig
+                  - cognito-idp:ListTagsForResource
+                Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*"
+              - Effect: Allow
+                Action: cognito-idp:DescribeUserPoolDomain
+                Resource: "*"
+
+  # Creates the other CI roles, so in effect it can grant itself anything. Only a
+  # job on main, in the "access" environment, after manual approval, can use it.
+  AccessRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Name}-seed-access"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:repository_id": !Ref GitHubRepoId
+                "token.actions.githubusercontent.com:ref": refs/heads/main
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:environment:access"
+      Policies:
+        - PolicyName: manage-ci-roles
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt StateBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${StateBucket.Arn}/access/terraform.tfstate"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "${StateBucket.Arn}/access/terraform.tfstate.tflock"
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${StateBucket.Arn}/plans/access/*"
+              - Effect: Allow
+                Action:
+                  - iam:AttachRolePolicy
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:DeleteRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListInstanceProfilesForRole
+                  - iam:ListRolePolicies
+                  - iam:PutRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:UpdateRole
+                  - iam:UpdateRoleDescription
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Name}-ci-*"
+              - Effect: Allow
+                Action:
+                  - iam:CreatePolicy
+                  - iam:CreatePolicyVersion
+                  - iam:DeletePolicy
+                  - iam:DeletePolicyVersion
+                  - iam:GetPolicy
+                  - iam:GetPolicyVersion
+                  - iam:ListPolicyVersions
+                  - iam:TagPolicy
+                  - iam:UntagPolicy
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Name}-ci-*"
+              - Effect: Allow
+                Action:
+                  - iam:CreateOpenIDConnectProvider
+                  - iam:DeleteOpenIDConnectProvider
+                  - iam:GetOpenIDConnectProvider
+                  - iam:TagOpenIDConnectProvider
+                  - iam:UntagOpenIDConnectProvider
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/gitlab.com"
+
+Outputs:
+  StateBucket:
+    Value: !Ref StateBucket
