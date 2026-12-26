@@ -120,3 +120,46 @@ run "only_cluster_create_is_admin" {
     error_message = "AdministratorAccess belongs only to the approved cluster-create role."
   }
 }
+
+run "gitlab_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_iam_role.gitlab_build) == 0
+    error_message = "No GitLab access without a project path."
+  }
+}
+
+run "gitlab_trusts_one_project_on_protected_main" {
+  command = plan
+
+  variables {
+    gitlab_project_path = "octo/ship"
+    gitlab_project_id   = "33"
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role.gitlab_build[0].assume_role_policy).Statement[0].Condition.StringEquals == {
+      "gitlab.com:aud"           = "https://gitlab.com"
+      "gitlab.com:sub"           = "project_path:octo/ship:ref_type:branch:ref:main"
+      "gitlab.com:project_id"    = "33"
+      "gitlab.com:ref_protected" = "true"
+    }
+    error_message = "GitLab access must match one project, by ID, on protected main."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy.gitlab_build[0].policy == aws_iam_role_policy.build.policy
+    error_message = "GitLab may only push images, like the GitHub build job."
+  }
+}
+
+run "gitlab_needs_both_path_and_id" {
+  command = plan
+
+  variables {
+    gitlab_project_path = "octo/ship"
+  }
+
+  expect_failures = [var.gitlab_project_id]
+}

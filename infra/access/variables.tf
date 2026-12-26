@@ -35,3 +35,13 @@ variable "gitlab_project_path" {
   type        = string
   default     = ""
 }
+
+variable "gitlab_project_id" {
+  description = "Numeric ID of that project, from its settings page."
+  type        = string
+  default     = ""
+  validation {
+    condition     = (var.gitlab_project_path == "") == (var.gitlab_project_id == "")
+    error_message = "Set both the GitLab project path and its ID, or neither."
+  }
+}
