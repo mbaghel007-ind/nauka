@@ -79,6 +79,39 @@ run "deny_blocks_changes_to_ci_roles_but_not_reads" {
   }
 }
 
+run "foundation_apply_is_limited_to_our_resources" {
+  command = plan
+
+  # AWS does not let these three name a resource. Everything else must.
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.foundation_apply.policy).Statement : s.Action if contains(flatten([s.Resource]), "*")
+    ])) == toset(["cognito-idp:CreateUserPool", "cognito-idp:DescribeUserPoolDomain", "ssm:DescribeParameters"])
+    error_message = "foundation-apply may only touch this project's resources."
+  }
+
+  assert {
+    condition = !anytrue([
+      for a in flatten([for s in jsondecode(aws_iam_role_policy.foundation_apply.policy).Statement : s.Action]) :
+      startswith(a, "iam:") || endswith(a, ":*") || a == "*"
+    ])
+    error_message = "foundation-apply may not manage access or hold a whole service."
+  }
+}
+
+run "policies_fit_aws_size_limits" {
+  command = plan
+
+  assert {
+    condition = (
+      length(aws_iam_role_policy.foundation_apply.policy) < 10240 &&
+      length(aws_iam_role_policy.cluster_destroy.policy) < 10240 &&
+      length(aws_iam_policy.protect_permanent.policy) < 6144
+    )
+    error_message = "AWS allows 10,240 characters inline per role and 6,144 per managed policy."
+  }
+}
+
 run "only_cluster_create_is_admin" {
   command = plan
 
