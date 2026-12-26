@@ -9,8 +9,9 @@ variable "name" {
 }
 
 variable "region" {
-  type    = string
-  default = "ap-south-1"
+  description = "AWS region of every layer."
+  type        = string
+  default     = "ap-south-1"
 }
 
 variable "github_owner" {
@@ -21,22 +22,6 @@ variable "github_owner" {
 variable "github_repo" {
   description = "Repository name, without the owner."
   type        = string
-}
-
-variable "github_owner_id" {
-  description = "Numeric owner ID. Repositories created after 15 July 2026 put it in the OIDC subject."
-  type        = number
-}
-
-variable "github_repo_id" {
-  description = "Numeric repository ID, for the same reason."
-  type        = number
-}
-
-variable "create_github_oidc_provider" {
-  description = "Set to false if this AWS account already trusts token.actions.githubusercontent.com."
-  type        = bool
-  default     = true
 }
 
 variable "gitlab_project_path" {

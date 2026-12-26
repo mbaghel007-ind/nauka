@@ -1,5 +1,5 @@
-# Read by the cluster layer through remote state.
 output "platform" {
+  description = "Read by the cluster layer through remote state."
   value = {
     name              = var.name
     region            = var.region
@@ -28,12 +28,4 @@ output "platform" {
       }
     }
   }
-}
-
-output "github_role_arns" {
-  value = { for k, r in aws_iam_role.github : k => r.arn }
-}
-
-output "gitlab_build_role_arn" {
-  value = one(aws_iam_role.gitlab_build[*].arn)
 }
