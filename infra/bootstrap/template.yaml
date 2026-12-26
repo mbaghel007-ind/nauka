@@ -31,6 +31,8 @@ Conditions:
   CreateOidcProvider: !Equals [!Ref CreateOidcProvider, "true"]
 
 Resources:
+  # RetainExceptOnCreate: kept when the stack is deleted, but cleaned up when the
+  # first deployment fails, so a second try does not trip over leftovers.
   StateBucket:
     Type: AWS::S3::Bucket
     Metadata:
@@ -38,7 +40,7 @@ Resources:
         skip:
           - id: CKV_AWS_18
             comment: Access logs would need another bucket and nobody would read them.
-    DeletionPolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Sub "${Name}-tfstate-${AWS::AccountId}"
@@ -80,7 +82,7 @@ Resources:
     Type: AWS::IAM::OIDCProvider
     Condition: CreateOidcProvider
     # Every CI role depends on this, so deleting the stack must not remove it.
-    DeletionPolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
       Url: https://token.actions.githubusercontent.com
