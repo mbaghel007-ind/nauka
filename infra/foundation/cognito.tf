@@ -13,10 +13,11 @@ resource "aws_cognito_user_pool" "this" {
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
   mfa_configuration        = "OPTIONAL"
+  deletion_protection      = "ACTIVE"
 
   software_token_mfa_configuration { enabled = true }
 
-  # Nobody can sign themselves up. Create users with scripts/create-user.sh.
+  # Nobody can sign themselves up. A manual workflow will create users.
   admin_create_user_config { allow_admin_create_user_only = true }
 
   password_policy {
@@ -29,8 +30,13 @@ resource "aws_cognito_user_pool" "this" {
   }
 }
 
+# Users see this name in the login URL, so it must not contain the account ID.
+resource "random_id" "login_domain" {
+  byte_length = 4
+}
+
 resource "aws_cognito_user_pool_domain" "this" {
-  domain       = "${var.name}-${local.account_id}"
+  domain       = "${var.name}-${random_id.login_domain.hex}"
   user_pool_id = aws_cognito_user_pool.this.id
 }
 
@@ -38,7 +44,8 @@ resource "aws_cognito_user_pool_client" "web" {
   name         = "web"
   user_pool_id = aws_cognito_user_pool.this.id
 
-  # A browser cannot keep a secret, so this is a public client using PKCE.
+  # A browser cannot keep a secret, so there is none. The web app must use PKCE
+  # instead: Cognito only checks it when the app sends a code challenge.
   generate_secret                      = false
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]

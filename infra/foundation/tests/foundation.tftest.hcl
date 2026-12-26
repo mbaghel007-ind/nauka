@@ -27,6 +27,10 @@ run "permanent_data_is_protected" {
     error_message = "Order tables must have deletion protection."
   }
   assert {
+    condition     = aws_cognito_user_pool.this.deletion_protection == "ACTIVE"
+    error_message = "The user pool must have deletion protection."
+  }
+  assert {
     condition     = !aws_s3_bucket.telemetry.force_destroy && alltrue([for r in aws_ecr_repository.service : !coalesce(r.force_delete, false)])
     error_message = "Buckets and registries must not delete their contents."
   }
@@ -94,5 +98,28 @@ run "no_public_sign_up" {
   assert {
     condition     = aws_cognito_user_pool.this.admin_create_user_config[0].allow_admin_create_user_only
     error_message = "Only administrators may create users."
+  }
+}
+
+run "browser_login_is_safe" {
+  command = plan
+
+  variables {
+    domain = ""
+  }
+
+  assert {
+    condition = (
+      !aws_cognito_user_pool_client.web.generate_secret &&
+      toset(aws_cognito_user_pool_client.web.allowed_oauth_flows) == toset(["code"])
+    )
+    error_message = "The browser client has no secret and never gets tokens in a URL."
+  }
+  assert {
+    condition = alltrue([
+      for url in aws_cognito_user_pool_client.web.callback_urls :
+      startswith(url, "https://") || startswith(url, "http://localhost:")
+    ])
+    error_message = "Only send logins back to HTTPS addresses or this computer."
   }
 }
