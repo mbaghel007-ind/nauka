@@ -1,0 +1,124 @@
+# Plans one Terraform layer, waits for approval, then applies exactly that plan.
+name: Terraform layer
+
+on:
+  workflow_call:
+    inputs:
+      layer:
+        description: Folder under infra/. Also the name of the GitHub environment.
+        required: true
+        type: string
+      role:
+        description: Role that applies, without the "nauka-" prefix.
+        required: true
+        type: string
+    secrets:
+      AWS_ACCOUNT_ID:
+        required: true
+      BUDGET_EMAIL:
+        required: true
+
+permissions: {}
+
+env:
+  LAYER: ${{ inputs.layer }}
+  STATE_BUCKET: nauka-tfstate-${{ secrets.AWS_ACCOUNT_ID }}
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_region: ${{ vars.AWS_REGION }}
+  TF_VAR_github_owner: ${{ github.repository_owner }}
+  TF_VAR_github_repo: ${{ github.event.repository.name }}
+  TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
+  TF_VAR_github_repo_id: ${{ github.repository_id }}
+  TF_VAR_gitlab_project_path: ${{ vars.GITLAB_PROJECT_PATH }}
+  TF_VAR_gitlab_project_id: ${{ vars.GITLAB_PROJECT_ID }}
+  TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+
+jobs:
+  plan:
+    name: Plan ${{ inputs.layer }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+      file: ${{ steps.plan.outputs.file }}
+      sha256: ${{ steps.plan.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Terraform
+        run: scripts/install-tools.sh terraform
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/nauka-seed-read
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Plan
+        id: plan
+        run: |
+          terraform -chdir="infra/$LAYER" init -input=false -lockfile=readonly \
+            -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$AWS_REGION"
+
+          # The read-only role cannot take the state lock. The caller runs one at a time.
+          code=0
+          terraform -chdir="infra/$LAYER" plan -input=false -lock=false \
+            -detailed-exitcode -out="$RUNNER_TEMP/tfplan" || code=$?
+          case "$code" in
+            0) echo "changed=false" >> "$GITHUB_OUTPUT" ;;
+            2)
+              # The repository is public, so the plan file goes to the private
+              # state bucket and never becomes a downloadable artifact.
+              file="plans/$LAYER/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tfplan"
+              aws s3 cp --only-show-errors "$RUNNER_TEMP/tfplan" "s3://$STATE_BUCKET/$file"
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              echo "file=$file" >> "$GITHUB_OUTPUT"
+              # You approve what this job printed. The fingerprint travels through
+              # GitHub, not the bucket, so a swapped file cannot match it.
+              sha256="$(sha256sum < "$RUNNER_TEMP/tfplan" | cut -d' ' -f1)"
+              echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+              ;;
+            *) exit "$code" ;;
+          esac
+
+  apply:
+    name: Apply ${{ inputs.layer }}
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # This is where GitHub waits for approval.
+    environment: ${{ inputs.layer }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Terraform
+        run: scripts/install-tools.sh terraform
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/nauka-${{ inputs.role }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Apply the approved plan
+        env:
+          PLAN_FILE: ${{ needs.plan.outputs.file }}
+          PLAN_SHA256: ${{ needs.plan.outputs.sha256 }}
+        run: |
+          aws s3 cp --only-show-errors "s3://$STATE_BUCKET/$PLAN_FILE" "$RUNNER_TEMP/tfplan"
+          # Before Terraform opens it: a plan file can contain commands to run.
+          actual="$(sha256sum < "$RUNNER_TEMP/tfplan" | cut -d' ' -f1)"
+          if [ -z "$PLAN_SHA256" ] || [ "$actual" != "$PLAN_SHA256" ]; then
+            echo "::error::This is not the plan you approved. Nothing was applied."
+            exit 1
+          fi
+          terraform -chdir="infra/$LAYER" init -input=false -lockfile=readonly \
+            -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$AWS_REGION"
+          # Terraform refuses the plan if the state changed after it was made.
+          terraform -chdir="infra/$LAYER" apply -input=false "$RUNNER_TEMP/tfplan"
