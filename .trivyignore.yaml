@@ -1,0 +1,9 @@
+misconfigurations:
+  - id: AWS-0132
+    statement: A customer-managed key costs $1 a month. These buckets are private and AWS encrypts them.
+  - id: AWS-0031
+    paths: [main.tf]
+    statement: Tags are immutable except cosign signature tags. Trivy does not read the exclusion.
+  - id: AWS-0090
+    paths: [main.tf]
+    statement: Logs and traces expire after 14 days, so old versions have no use.

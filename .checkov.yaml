@@ -1,0 +1,17 @@
+quiet: true
+compact: true
+# Gitleaks looks for secrets. Without this list Checkov also reads the provider
+# binaries in .terraform, which takes minutes.
+framework:
+  - terraform
+  - cloudformation
+  - github_actions
+skip-path:
+  - \.terraform
+  - infra[/\\]cluster # A draft until item 4, as in scripts/check.sh.
+skip-check:
+  # Customer-managed keys cost $1 a month each. AWS-owned keys already encrypt all of these.
+  - CKV_AWS_119 # DynamoDB
+  - CKV_AWS_136 # ECR
+  - CKV_AWS_145 # S3
+  - CKV_AWS_337 # SSM
