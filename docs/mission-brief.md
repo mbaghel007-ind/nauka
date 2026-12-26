@@ -14,18 +14,16 @@ an interview. Everything after the first install goes through Git.
 - A small custom shop is the sample application
 - Development happens on Windows with Git Bash
 
-## Proposed, not yet confirmed by the owner. Ask before building on these.
-- Region `ap-south-1`, guessed from the owner's timezone
-- Istio ambient mode instead of sidecars
-- OpenCost by default, Kubecost 3 as an optional switch, because it needs its own database
-  and several GB of memory
-- DynamoDB and SQS instead of RDS, because they survive the daily destroy
-- The pipeline role that builds the cluster has AWS admin rights, protected by a GitHub
-  environment with manual approval
+## Confirmed on 25 December 2026
+Mumbai (0002), pipeline-only changes with separate roles (0003), Istio ambient (0004),
+Kubecost only (0005), DynamoDB and SQS (0006). Reasons are in `docs/decisions/`.
 
 ## Design
+- `infra/bootstrap` (once, by the owner): CloudFormation for the state bucket, GitHub login
+  and the first three roles
+- `infra/access` (permanent, free): one keyless role per pipeline job
 - `infra/foundation` (permanent, nearly free): Cognito, ECR, DynamoDB, SQS, S3 for logs and
-  traces, budget alerts, keyless CI roles
+  traces, budget alerts
 - `infra/cluster` (daily): VPC, EKS, Karpenter IAM, one role per workload through Pod
   Identity, Argo CD, and one root Application
 - `gitops/` (not written): `root-app` holds the root Application, `root` renders one Argo CD
@@ -50,11 +48,11 @@ an interview. Everything after the first install goes through Git.
 | Alloy chart | 1.17.0 | |
 | OpenTelemetry collector chart | 0.185.0 | Runs the ADOT image, 0.52.0 |
 | KEDA / Kyverno / External Secrets | 2.21.2 / 1.20.0 / 3.0.0 | App versions; check chart versions |
-| OpenCost chart | 2.5.37 | |
+| Kubecost chart | 3.3.2 | |
 
 ## Traps already found
 - GitHub repositories created after 15 July 2026 put numeric owner and repository IDs in
-  the OIDC subject. Trust policies in older tutorials fail. `ci-access.tf` allows both forms.
+  the OIDC subject. Trust policies in older tutorials fail. We accept only the new form.
 - Tempo 3 removed the ingester and compactor. Older values files do not work.
 - Loki's `SingleBinary` mode is now called `Monolithic`.
 - Collector exporters were renamed: `otlp_grpc`, `otlp_http`, `prometheus_remote_write`.
@@ -63,19 +61,19 @@ an interview. Everything after the first install goes through Git.
   Karpenter nodes to go. Otherwise they keep billing and block the VPC deletion.
 
 ## State of the Terraform
-Draft. Written without access to Terraform, so it has never been validated or planned.
-- `infra/foundation` should stand alone. Start here.
-- `infra/cluster` cannot validate yet: `argocd.tf` reads `gitops/` files that do not exist.
-- `scripts/bootstrap.sh` and `scripts/create-user.sh` are mentioned in comments but not
-  written. Bootstrap must create the state bucket, write `backend.hcl` and
-  `terraform.tfvars`, and look up the GitHub IDs. The owner runs it, not Claude.
+- `infra/bootstrap`, `infra/access` and `infra/foundation` pass `scripts/check.sh`, on the
+  laptop and in GitHub Actions. They have never run against AWS.
+- `infra/cluster` is still a draft. It cannot validate: `argocd.tf` reads `gitops/` files that
+  do not exist. Its `opencost` identity must be replaced with what Kubecost needs.
+- `ci-cluster-destroy` was written before the cluster has a plan. Check its rights in item 4.
+- Creating shop users will be a manual workflow, added with the shop.
 
 ## Order of work
 Finish and check each one before starting the next.
-1. Validate and fix `infra/foundation`. Write `scripts/bootstrap.sh`.
+1. `infra/access`, `infra/foundation`, their pipeline and `scripts/bootstrap.sh`.
 2. The owner creates the GitHub repository and AWS access, then runs the bootstrap.
 3. `gitops/` in small groups: core, Istio, observability, then policy and cost.
 4. `infra/cluster`, with start and destroy workflows in GitHub Actions.
 5. The shop, one service at a time, then canary releases.
-6. Both CI pipelines with Gitleaks, Checkov, Trivy, SBOMs, signing and Renovate.
+6. Image scanning, SBOMs, signing, Renovate, and the same gates in GitLab CI.
 7. First live run. Fix what breaks and write it up.
