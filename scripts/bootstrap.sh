@@ -25,8 +25,12 @@ for tool in aws gh git; do command -v "$tool" > /dev/null || fail "$tool is not 
 gh auth status > /dev/null 2>&1 || fail "run 'gh auth login' first."
 account="$(aws sts get-caller-identity --query Account --output text)" ||
   fail "not signed in to AWS."
-[[ "$(aws sts get-caller-identity --query Arn --output text)" != *:root ]] ||
-  fail "you are signed in as the AWS root user. Use an administrator user instead."
+# Root cannot be limited, so using it has to be a deliberate choice.
+if [[ "$(aws sts get-caller-identity --query Arn --output text)" == *:root ]]; then
+  [ "${ALLOW_ROOT:-}" = yes ] ||
+    fail "you are signed in as the AWS root user. Use an administrator user, or set ALLOW_ROOT=yes."
+  echo "Warning: continuing as the AWS root user." >&2
+fi
 
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" ||
   fail "this folder has no GitHub repository yet."
