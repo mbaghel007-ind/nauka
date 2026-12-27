@@ -5,9 +5,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-# infra/cluster joins this list in item 4: it reads gitops/ files that do not
-# exist yet, so it cannot validate.
-layers=(access foundation)
+# infra/cluster/draft is not checked: it reads gitops/ files that do not exist yet.
+layers=(access foundation cluster)
 
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
@@ -45,7 +44,7 @@ scan_trivy() {
   local target failed=0
   for target in bootstrap "${layers[@]}"; do
     trivy config --quiet --exit-code 1 --severity MEDIUM,HIGH,CRITICAL \
-      --ignorefile .trivyignore.yaml "infra/$target" || failed=1
+      --ignorefile .trivyignore.yaml --skip-dirs '**/draft' "infra/$target" || failed=1
   done
   return "$failed"
 }

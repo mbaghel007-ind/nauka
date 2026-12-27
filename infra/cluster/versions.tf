@@ -1,11 +1,11 @@
 terraform {
-  required_version = "~> 1.15"
+  required_version = "~> 1.17.0"
 
   required_providers {
-    aws  = { source = "hashicorp/aws", version = "~> 6.75" }
-    helm = { source = "hashicorp/helm", version = "~> 3.3" }
+    aws = { source = "hashicorp/aws", version = "~> 6.75" }
   }
 
+  # The pipeline passes bucket and region.
   backend "s3" {
     key          = "cluster/terraform.tfstate"
     encrypt      = true
@@ -16,18 +16,6 @@ terraform {
 provider "aws" {
   region = var.region
   default_tags {
-    tags = { Project = local.p.name, ManagedBy = "terraform", Layer = "cluster" }
-  }
-}
-
-provider "helm" {
-  kubernetes = {
-    host                   = module.eks.cluster_endpoint
-    cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
-    exec = {
-      api_version = "client.authentication.k8s.io/v1beta1"
-      command     = "aws"
-      args        = ["eks", "get-token", "--cluster-name", module.eks.cluster_name, "--region", var.region]
-    }
+    tags = { Project = var.name, ManagedBy = "terraform", Layer = "cluster" }
   }
 }
