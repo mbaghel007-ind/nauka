@@ -8,7 +8,7 @@ framework:
   - github_actions
 skip-path:
   - \.terraform
-  - infra[/\\]cluster # A draft until item 4, as in scripts/check.sh.
+  - infra[/\\]cluster[/\\]draft # Not ready yet, as in scripts/check.sh.
 skip-check:
   # Customer-managed keys cost $1 a month each. AWS-owned keys already encrypt all of these.
   - CKV_AWS_119 # DynamoDB

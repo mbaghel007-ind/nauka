@@ -7,3 +7,5 @@ misconfigurations:
   - id: AWS-0090
     paths: [main.tf]
     statement: Logs and traces expire after 14 days, so old versions have no use.
+  - id: AWS-0178
+    statement: Network flow logs are billed by volume. Decide on them when the cluster carries traffic.

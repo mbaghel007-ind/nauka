@@ -62,9 +62,10 @@ Kubecost only (0005), DynamoDB and SQS (0006). Reasons are in `docs/decisions/`.
 
 ## State of the Terraform
 - `infra/bootstrap`, `infra/access` and `infra/foundation` pass `scripts/check.sh`, on the
-  laptop and in GitHub Actions. They have never run against AWS.
-- `infra/cluster` is still a draft. It cannot validate: `argocd.tf` reads `gitops/` files that
-  do not exist. Its `opencost` identity must be replaced with what Kubecost needs.
+  laptop and in GitHub Actions. All three have been created in AWS.
+- `infra/cluster` holds the network only. The rest waits in `infra/cluster/draft` and moves
+  up piece by piece. It cannot validate yet: `argocd.tf` reads `gitops/` files that do not exist.
+  Its `opencost` identity must be replaced with what Kubecost needs.
 - `ci-cluster-destroy` was written before the cluster has a plan. Check its rights in item 4.
 - Creating shop users will be a manual workflow, added with the shop.
 
