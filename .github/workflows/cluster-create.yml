@@ -1,0 +1,45 @@
+# A button in GitHub's Actions tab: builds everything in infra/cluster.
+name: Create cluster
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# Create and destroy share this group, so they never run at the same time.
+concurrency:
+  group: cluster
+  cancel-in-progress: false
+
+jobs:
+  create:
+    name: Create
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # GitHub waits here for approval, and allows main only.
+    environment: cluster-create
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      STATE_BUCKET: nauka-tfstate-${{ secrets.AWS_ACCOUNT_ID }}
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Terraform
+        run: scripts/install-tools.sh terraform
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/nauka-ci-cluster-create
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      # The code was reviewed in its pull request. This approval means "start it
+      # now", so there is no separate plan to approve.
+      - name: Create
+        run: |
+          terraform -chdir=infra/cluster init -input=false -lockfile=readonly \
+            -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$AWS_REGION"
+          terraform -chdir=infra/cluster apply -input=false -auto-approve
