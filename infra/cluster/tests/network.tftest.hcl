@@ -1,4 +1,4 @@
-# Runs offline: fake credentials, and the only AWS lookup is overridden.
+# Runs offline with fake credentials.
 provider "aws" {
   region                      = "ap-south-1"
   access_key                  = "test"
@@ -6,11 +6,6 @@ provider "aws" {
   skip_credentials_validation = true
   skip_metadata_api_check     = true
   skip_requesting_account_id  = true
-}
-
-override_data {
-  target = data.aws_availability_zones.available
-  values = { names = ["ap-south-1a", "ap-south-1b", "ap-south-1c"] }
 }
 
 run "network_is_private_and_free" {

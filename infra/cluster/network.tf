@@ -1,16 +1,10 @@
 # The private network the cluster will live in. Everything here is free.
 
-data "aws_availability_zones" "available" {
-  state = "available"
-  filter {
-    name   = "opt-in-status"
-    values = ["opt-in-not-required"]
-  }
-}
-
 locals {
   vpc_cidr = "10.40.0.0/16"
-  azs      = slice(data.aws_availability_zones.available.names, 0, 3)
+
+  # Written out, not looked up: a new AWS zone must never move our subnets.
+  azs = [for zone in ["a", "b", "c"] : "${var.region}${zone}"]
 
   # One of each per zone. Pods take addresses from the private ones, so they are large.
   private_subnets = [for i in range(3) : cidrsubnet(local.vpc_cidr, 3, i)]
