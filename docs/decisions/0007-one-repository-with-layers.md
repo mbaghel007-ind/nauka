@@ -1,6 +1,6 @@
 # 0007: One repository with Terraform layers, and a modules repository later
 
-**Status:** Accepted, 26 December 2026
+**Status:** Superseded by [0008](0008-one-repository-per-kind-of-work.md) on 27 December 2026. Accepted 26 December 2026
 
 ## Context
 Companies often keep reusable Terraform modules in one repository and the infrastructure

@@ -119,6 +119,11 @@ Resources:
                 Resource:
                   - !Sub "${StateBucket.Arn}/access/terraform.tfstate"
                   - !Sub "${StateBucket.Arn}/foundation/terraform.tfstate"
+              # Terraform looks the tables up even when told not to refresh. This
+              # returns their settings, never the orders inside.
+              - Effect: Allow
+                Action: dynamodb:DescribeTable
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Name}-*"
 
   # Code already on main: compares Git with what really exists, and saves plans.
   ReadRole:

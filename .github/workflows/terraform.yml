@@ -77,8 +77,8 @@ jobs:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/nauka-seed-plan
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
-      # Compares the change with the state only, so this role needs no other
-      # access. The nightly drift check compares the state with AWS.
+      # Compares the change with the state only, so this role needs almost no
+      # other access. The nightly drift check compares the state with AWS.
       - name: Plan
         run: |
           terraform -chdir="infra/$LAYER" init -input=false -lockfile=readonly \
